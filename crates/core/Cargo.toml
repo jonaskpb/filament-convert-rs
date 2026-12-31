@@ -1,0 +1,10 @@
+[package]
+name = "filament-core"
+description = "Two-way conversion between Bambu Studio and PrusaSlicer filament profiles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
