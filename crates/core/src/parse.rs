@@ -34,7 +34,9 @@ fn parse_archive(bytes: &[u8]) -> Result<Vec<Profile>, String> {
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        let name = entry.name().to_owned();
+        let Ok(name) = entry.name().map(|name| name.to_string()) else {
+            continue;
+        };
         if !name.to_ascii_lowercase().ends_with(".json") {
             continue;
         }
