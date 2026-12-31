@@ -41,7 +41,7 @@ pub fn export(profiles: &[Converted]) -> Option<Export> {
             }
         }
         Format::Bambu if single => Export {
-            file_name: format!("{}.json", names[0]),
+            file_name: format!("{}.json", bambu_name(first, &names[0])),
             mime: "application/json",
             bytes: bambu_json(first, &names[0]).into_bytes(),
         },
@@ -101,16 +101,31 @@ fn quote(text: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// The AMS dialog only lists custom filaments that have an `@` in their name, and
+/// shows the part before it.
+fn bambu_name(profile: &Converted, name: &str) -> String {
+    match profile.printer {
+        Some(printer) => format!("{name} @{printer}"),
+        None => name.to_owned(),
+    }
+}
+
 fn bambu_json(profile: &Converted, name: &str) -> String {
+    let name = bambu_name(profile, name);
     let mut object = Map::new();
     object.insert("type".into(), json!("filament"));
     object.insert("name".into(), json!(name));
     object.insert("from".into(), json!("User"));
-    object.insert("filament_id".into(), json!(filament_id(name)));
+    object.insert("filament_id".into(), json!(filament_id(&name)));
     object.insert("inherits".into(), json!(""));
     // Bambu Studio refuses files without a version or a settings id.
     object.insert("version".into(), json!("2.0.0.0"));
     object.insert("filament_settings_id".into(), json!([name]));
+    if let Some(printer) = profile.printer {
+        // Bambu Studio has one printer preset per nozzle size.
+        let presets = ["0.2", "0.4", "0.6", "0.8"].map(|size| format!("{printer} {size} nozzle"));
+        object.insert("compatible_printers".into(), json!(presets));
+    }
     for field in &profile.fields {
         object.insert(field.key.into(), json!([field.value]));
     }
@@ -133,7 +148,8 @@ fn archive(profiles: &[Converted], names: &[String]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let write = |zip: &mut zip::ZipWriter<_>| -> zip::result::ZipResult<()> {
         for (profile, name) in profiles.iter().zip(names) {
-            zip.start_file(format!("{name}.json"), SimpleFileOptions::DEFAULT)?;
+            let file = format!("{}.json", bambu_name(profile, name));
+            zip.start_file(file, SimpleFileOptions::DEFAULT)?;
             zip.write_all(bambu_json(profile, name).as_bytes())?;
         }
         Ok(())

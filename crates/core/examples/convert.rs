@@ -1,9 +1,13 @@
 //! Converts files from the command line:
 //! `cargo run --example convert -- OUT_DIR FILE...`
+//!
+//! Set `BAMBU_PRINTER`, such as "Bambu Lab P1S", to write Bambu profiles for one printer.
 
 use std::path::Path;
 
-use filament_core::{Firmware, Flow, Format, Options, convert, export, parse, resolve};
+use filament_core::{
+    BAMBU_PRINTERS, Firmware, Flow, Format, Options, convert, export, parse, resolve,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -15,9 +19,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Err(reason) => eprintln!("{path}: {reason}"),
         }
     }
+    let printer = match std::env::var("BAMBU_PRINTER") {
+        Ok(name) => Some(
+            BAMBU_PRINTERS
+                .into_iter()
+                .find(|p| *p == name)
+                .ok_or(format!("BAMBU_PRINTER must be one of {BAMBU_PRINTERS:?}"))?,
+        ),
+        Err(_) => None,
+    };
     let options = Options {
         flow: Flow::High,
         firmware: Firmware::Auto,
+        printer,
     };
     for format in [Format::Bambu, Format::Prusa] {
         let converted: Vec<_> = resolve(&loaded)

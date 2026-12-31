@@ -25,11 +25,35 @@ pub enum Firmware {
     Omit,
 }
 
-/// Choices that only apply when writing PrusaSlicer profiles.
+/// The printers Bambu Studio knows, under its own names.
+pub const BAMBU_PRINTERS: [&str; 16] = [
+    "Bambu Lab A1",
+    "Bambu Lab A1 mini",
+    "Bambu Lab A2L",
+    "Bambu Lab H2C",
+    "Bambu Lab H2D",
+    "Bambu Lab H2D Pro",
+    "Bambu Lab H2S",
+    "Bambu Lab H3C",
+    "Bambu Lab P1P",
+    "Bambu Lab P1S",
+    "Bambu Lab P2S",
+    "Bambu Lab P3C",
+    "Bambu Lab X1",
+    "Bambu Lab X1 Carbon",
+    "Bambu Lab X1E",
+    "Bambu Lab X2D",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
+    /// Only applies when writing PrusaSlicer profiles.
     pub flow: Flow,
+    /// Only applies when writing PrusaSlicer profiles.
     pub firmware: Firmware,
+    /// One of [`BAMBU_PRINTERS`]. Only applies when writing Bambu Studio profiles,
+    /// which stay compatible with every printer without it.
+    pub printer: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +113,8 @@ pub struct Converted {
     /// The format this was converted *to*.
     pub format: Format,
     pub name: String,
+    /// The only Bambu Lab printer this is for. `None` means any.
+    pub printer: Option<&'static str>,
     /// `#RRGGBB`, when the profile defines one.
     pub colour: Option<String>,
     pub fields: Vec<Field>,
@@ -120,7 +146,11 @@ pub fn convert(profile: &Profile, options: Options) -> Converted {
             bambu_name(&profile.name)
         }
     };
-    c.finish(name)
+    let mut converted = c.finish(name);
+    if converted.format == Format::Bambu {
+        converted.printer = options.printer;
+    }
+    converted
 }
 
 #[derive(Clone, Copy)]
@@ -270,6 +300,7 @@ impl<'a> Converter<'a> {
         Converted {
             format: target,
             name,
+            printer: None,
             colour: self
                 .source
                 .get(colour_key)

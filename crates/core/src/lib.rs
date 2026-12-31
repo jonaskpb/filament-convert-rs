@@ -10,7 +10,9 @@ mod material;
 mod parse;
 mod profile;
 
-pub use convert::{Converted, Field, Firmware, Flow, Group, Options, Origin, convert};
+pub use convert::{
+    BAMBU_PRINTERS, Converted, Field, Firmware, Flow, Group, Options, Origin, convert,
+};
 pub use export::{Export, export, render};
 pub use parse::parse;
 pub use profile::{Format, Profile, resolve};

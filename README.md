@@ -64,6 +64,7 @@ The format is detected from the content. If a profile inherits from another one,
 - **Maximum flow** is limited to 15 mm³/s for normal flow printers. A PrusaSlicer value of 0 means "no limit" and becomes a safe value for the material.
 - **Cool plates** are set to 0 (unsupported) in Bambu profiles, because PrusaSlicer has no temperature for them.
 - **Names** lose their `@`: Bambu Studio treats the text after it as the only compatible printer.
+- **AMS slots** only offer custom filaments made for your printer. Choose it under "Bambu Lab printer" before downloading, and the profile is written for that model with every nozzle size, with a name like `Prusament PLA @Bambu Lab P1S`. With "Any", it works for slicing on every printer but is missing from the AMS dialog.
 - **Other start and end G-code** is not converted. It is listed under "Not carried over".
 
 ## Known limits

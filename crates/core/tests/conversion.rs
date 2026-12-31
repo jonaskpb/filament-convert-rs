@@ -3,10 +3,12 @@ use filament_core::*;
 const NORMAL: Options = Options {
     flow: Flow::Normal,
     firmware: Firmware::Auto,
+    printer: None,
 };
 const HIGH: Options = Options {
     flow: Flow::High,
     firmware: Firmware::Auto,
+    printer: None,
 };
 
 const PLA: &str = r##"{
@@ -84,9 +86,16 @@ fn caps_flow_only_for_normal_hotends() {
 fn pressure_advance_matches_the_printer() {
     let profile = one("a.json", PLA);
     let gcode = |flow, firmware| {
-        convert(&profile, Options { flow, firmware })
-            .get("start_filament_gcode")
-            .map(str::to_owned)
+        convert(
+            &profile,
+            Options {
+                flow,
+                firmware,
+                printer: None,
+            },
+        )
+        .get("start_filament_gcode")
+        .map(str::to_owned)
     };
     assert_eq!(gcode(Flow::Normal, Firmware::Auto).unwrap(), "M900 K0.02");
     assert_eq!(gcode(Flow::High, Firmware::Auto).unwrap(), "M572 S0.02");
@@ -220,6 +229,57 @@ fn bambu_json_is_importable() {
     assert_eq!(
         json["filament_notes"],
         "a; b\nc\nConverted from PrusaSlicer profile"
+    );
+}
+
+/// The AMS dialog lists a custom filament when `compatible_printers` names the
+/// printer's preset and the name has an `@` with unique text before it.
+#[test]
+fn a_chosen_printer_puts_the_filament_in_the_ams_list() {
+    let options = Options {
+        printer: Some("Bambu Lab P3C"),
+        ..NORMAL
+    };
+    let c = convert(&one("b.ini", BUNDLE), options);
+    let json: serde_json::Value = serde_json::from_str(&render(&c)).unwrap();
+    assert_eq!(json["name"], "Prusament PLA (COREONE) @Bambu Lab P3C");
+    assert_eq!(json["filament_settings_id"][0], json["name"]);
+    assert_eq!(
+        json["compatible_printers"],
+        serde_json::json!([
+            "Bambu Lab P3C 0.2 nozzle",
+            "Bambu Lab P3C 0.4 nozzle",
+            "Bambu Lab P3C 0.6 nozzle",
+            "Bambu Lab P3C 0.8 nozzle"
+        ])
+    );
+
+    let names: Vec<_> = parse("a.zip", &export(&[c.clone(), c]).unwrap().bytes)
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Prusament PLA (COREONE) @Bambu Lab P3C",
+            "Prusament PLA (COREONE) (2) @Bambu Lab P3C"
+        ]
+    );
+}
+
+#[test]
+fn without_a_printer_filaments_fit_all_of_them() {
+    let c = convert(&one("b.ini", BUNDLE), NORMAL);
+    assert!(!render(&c).contains("compatible_printers"));
+    let to_prusa = Options {
+        printer: Some("Bambu Lab P3C"),
+        ..NORMAL
+    };
+    let pla = one("a.json", PLA);
+    assert_eq!(
+        render(&convert(&pla, to_prusa)),
+        render(&convert(&pla, NORMAL))
     );
 }
 

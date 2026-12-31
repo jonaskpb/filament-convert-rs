@@ -3,8 +3,8 @@ use egui::{
     Stroke, TextStyle, ThemePreference, Ui, pos2, vec2,
 };
 use filament_core::{
-    Converted, Field, Firmware, Flow, Format, Group, Options, Origin, Profile, convert, export,
-    parse, render, resolve,
+    BAMBU_PRINTERS, Converted, Field, Firmware, Flow, Format, Group, Options, Origin, Profile,
+    convert, export, parse, render, resolve,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,9 @@ const PAGE_WIDTH: f32 = 1120.0;
 const NARROW: f32 = 760.0;
 /// From this width the empty state fits between the spools.
 const WIDE: f32 = 1000.0;
+const LIST_WIDTH: f32 = 340.0;
+/// Space between the profile list and the settings, which is also the drag handle.
+const DIVIDER: f32 = 28.0;
 /// Above this, a file is a vendor library and nobody wants all of it.
 const PRESELECT_LIMIT: usize = 50;
 const FIRMWARE: [(Firmware, &str); 5] = [
@@ -34,6 +37,9 @@ struct Settings {
     normal_flow: bool,
     high_flow: bool,
     firmware: usize,
+    /// One of `BAMBU_PRINTERS`, or empty for any.
+    printer: String,
+    list_width: f32,
     theme: ThemePreference,
 }
 
@@ -44,6 +50,8 @@ impl Default for Settings {
             normal_flow: true,
             high_flow: true,
             firmware: 0,
+            printer: String::new(),
+            list_width: LIST_WIDTH,
             theme: ThemePreference::System,
         }
     }
@@ -75,7 +83,15 @@ impl Settings {
 
     fn options(&self, flow: Flow) -> Options {
         let firmware = FIRMWARE.get(self.firmware).unwrap_or(&FIRMWARE[0]).0;
-        Options { flow, firmware }
+        Options {
+            flow,
+            firmware,
+            printer: self.printer(),
+        }
+    }
+
+    fn printer(&self) -> Option<&'static str> {
+        BAMBU_PRINTERS.into_iter().find(|p| *p == self.printer)
     }
 }
 
@@ -530,12 +546,13 @@ impl App {
                             }
                             let close = if active { 30.0 } else { 0.0 };
                             let width = ui.available_width() - close;
-                            let name = Button::selectable(
-                                active,
-                                (item.profile.name.as_str(), egui::Atom::grow()),
-                            )
-                            .truncate()
-                            .min_size(vec2(width, row - 4.0));
+                            let full = item.profile.name.as_str();
+                            let padding = 2.0 * ui.spacing().button_padding.x + 2.0;
+                            let shown = shorten(ui, full, width - padding);
+                            let name =
+                                Button::selectable(active, (shown.as_str(), egui::Atom::grow()))
+                                    .truncate()
+                                    .min_size(vec2(width, row - 4.0));
                             let response = ui
                                 .allocate_ui_with_layout(
                                     vec2(width, row),
@@ -543,6 +560,11 @@ impl App {
                                     |ui| ui.add(name),
                                 )
                                 .inner;
+                            let response = if shown == full {
+                                response
+                            } else {
+                                response.on_hover_text(full)
+                            };
                             if response.clicked() {
                                 open = Some(i);
                             }
@@ -569,6 +591,41 @@ impl App {
         }
     }
 
+    /// Lets the list be resized and returns its width.
+    fn list_divider(&mut self, ui: &mut Ui, area: Rect) -> f32 {
+        // The settings need about 400 points to stay readable.
+        let widest = (area.width() - DIVIDER - 400.0).max(200.0);
+        let width = self.settings.list_width.clamp(200.0, widest);
+        let handle = Rect::from_min_size(
+            pos2(area.left() + width, area.top()),
+            vec2(DIVIDER, area.height()),
+        );
+        let response = ui
+            .interact(
+                handle,
+                ui.scope_id().with("divider"),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(CursorIcon::ResizeHorizontal);
+        if response.double_clicked() {
+            self.settings.list_width = LIST_WIDTH;
+        } else if let Some(pointer) = response.interact_pointer_pos()
+            && response.dragged()
+        {
+            let width = pointer.x - area.left() - DIVIDER / 2.0;
+            self.settings.list_width = width.clamp(200.0, widest);
+        }
+        let p = palette(ui);
+        let stroke = if response.hovered() || response.dragged() {
+            Stroke::new(2.0, p.ink)
+        } else {
+            Stroke::new(1.0, p.line)
+        };
+        ui.painter()
+            .vline(handle.center().x, handle.y_range(), stroke);
+        self.settings.list_width.clamp(200.0, widest)
+    }
+
     fn toolbar(&mut self, ui: &mut Ui) {
         let p = palette(ui);
         let narrow = ui.available_width() < NARROW;
@@ -576,8 +633,11 @@ impl App {
             self.settings.normal_flow,
             self.settings.high_flow,
             self.settings.firmware,
+            self.settings.printer(),
         );
-        if !self.settings.from_prusa {
+        if self.settings.from_prusa {
+            self.printer_picker(ui);
+        } else {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Write for");
                 let Settings {
@@ -625,6 +685,7 @@ impl App {
                 self.settings.normal_flow,
                 self.settings.high_flow,
                 self.settings.firmware,
+                self.settings.printer(),
             )
         {
             self.refresh();
@@ -660,6 +721,31 @@ impl App {
                 None => import.into(),
             };
             ui.label(RichText::new(text).small().color(p.weak));
+        });
+    }
+
+    fn printer_picker(&mut self, ui: &mut Ui) {
+        let p = palette(ui);
+        let short = |name: &'static str| name.trim_start_matches("Bambu Lab ");
+        let chosen = self.settings.printer();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Bambu Lab printer");
+            egui::ComboBox::from_id_salt("printer")
+                .selected_text(chosen.map_or("Any", short))
+                .width(130.0)
+                .height(420.0)
+                .show_ui(ui, |ui| {
+                    let printer = &mut self.settings.printer;
+                    ui.selectable_value(printer, String::new(), "Any");
+                    for name in BAMBU_PRINTERS {
+                        ui.selectable_value(printer, name.to_owned(), short(name));
+                    }
+                });
+            let hint = match chosen {
+                Some(_) => "Only shows up for this printer, also when you set an AMS slot.",
+                None => "Choose yours to be able to pick the filament for an AMS slot.",
+            };
+            ui.label(RichText::new(hint).small().color(p.weak));
         });
     }
 
@@ -821,6 +907,42 @@ fn setting_row(ui: &mut Ui, p: &Palette, field: &Field, colour: Color32) {
     ui.add_space(6.0);
 }
 
+/// Cuts long names in the middle. The end tells similar profiles apart, as in
+/// `Prusament PC Blend Carbon Fiber @COREONEL HT0.6`.
+fn shorten(ui: &Ui, name: &str, width: f32) -> String {
+    let font = TextStyle::Button.resolve(ui.style());
+    let fits = |text: &str| {
+        let galley =
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER);
+        galley.size().x <= width
+    };
+    if fits(name) {
+        return name.to_owned();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let tail = match chars.iter().rposition(|&c| c == '@') {
+        Some(at) if at > 0 => at,
+        _ => chars.len().saturating_sub(12),
+    };
+    let end: String = chars[tail..].iter().collect();
+    let cut = |head: usize| {
+        let start: String = chars[..head].iter().collect();
+        format!("{}… {end}", start.trim_end())
+    };
+    // The longest start that fits. Without one, the button cuts off the end.
+    let (mut low, mut high) = (0, tail);
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(&cut(middle)) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    if low == 0 { name.to_owned() } else { cut(low) }
+}
+
 fn column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
         ui.set_width(width);
@@ -918,8 +1040,9 @@ impl eframe::App for App {
                         self.toolbar(ui);
                         ui.add_space(12.0);
                         let area = ui.available_rect_before_wrap();
-                        let list = area.with_max_x(area.left() + 270.0);
-                        let detail = area.with_min_x(list.right() + 28.0);
+                        let width = self.list_divider(ui, area);
+                        let list = area.with_max_x(area.left() + width);
+                        let detail = area.with_min_x(list.right() + DIVIDER);
                         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
                             let height = ui.available_height() - 110.0;
                             self.profile_list(ui, height);
